@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quick Start — GoBLDNSD</title>
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a href="index.html" class="brand">
+        <span class="go">Go</span><span class="bl">BLDNS</span><span class="d">D</span>
+      </a>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="index.html#features">Features</a></li>
+          <li><a href="index.html#datasets">Datasets</a></li>
+          <li><a href="index.html#config">Config</a></li>
+          <li><a href="quickstart.html" class="active">Quick Start</a></li>
+          <li><a href="docs.html">Docs</a></li>
+          <li><a href="https://github.com/" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class="docs-layout">
+    <!-- Sticky Sidebar -->
+    <aside class="docs-sidebar">
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Quick Start</div>
+        <ul>
+          <li><a href="#prerequisites">1. Prerequisites</a></li>
+          <li><a href="#build">2. Download &amp; Build</a></li>
+          <li><a href="#first-zone">3. Create First Zone</a></li>
+          <li><a href="#run-verify">4. Run &amp; Verify</a></li>
+          <li><a href="#hot-reload">5. Test Hot-Reload</a></li>
+          <li><a href="#next-steps">Next Steps</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Main Quick Start Content -->
+    <article class="docs-content">
+      <span class="badge badge-orange" style="margin-bottom: 0.65rem;">QUICK START &middot; 2 MINUTES</span>
+      <h1>Up and Running with GoBLDNSD</h1>
+      <p>
+        GoBLDNSD compiles to a single static binary with zero runtime dependencies. Follow these
+        steps to build the daemon, serve a test DNSBL zone locally, and verify queries with
+        <code>dig</code>.
+      </p>
+
+      <h2 id="prerequisites">1. Prerequisites</h2>
+      <ul>
+        <li>Linux (<code>amd64</code> / <code>arm64</code>)</li>
+        <li>Go 1.26 or newer (for building from source)</li>
+        <li><code>dig</code> (<code>dnsutils</code> / <code>bind-utils</code>) for testing</li>
+      </ul>
+
+      <h2 id="build">2. Download &amp; Build</h2>
+      <p>Clone the repository and compile the binary:</p>
+      <pre><code>git clone https://github.com/your-org/gobldnsd.git
+cd gobldnsd
+go build -o gobldnsd ./cmd/gobldnsd</code></pre>
+
+      <p>Optionally install it system-wide:</p>
+      <pre><code>sudo install -m 755 gobldnsd /usr/local/bin/gobldnsd</code></pre>
+
+      <div class="callout">
+        <strong>Binding Port 53 without root:</strong> In production, grant
+        <code>CAP_NET_BIND_SERVICE</code> via systemd (<code>AmbientCapabilities=CAP_NET_BIND_SERVICE</code>)
+        or directly on the binary with
+        <code>sudo setcap cap_net_bind_service=+ep /usr/local/bin/gobldnsd</code>.
+      </div>
+
+      <h2 id="first-zone">3. Create Your First Dataset &amp; Config</h2>
+      <p>Create a sample IPv4 blocklist dataset (<code>ip4_listings.dnsbl</code>):</p>
+      <pre><code>cat &lt;&lt;'EOF' &gt; ip4_listings.dnsbl
+:127.0.0.2:IP $ is listed in bl.example.org
+127.0.0.2
+192.0.2.0/24
+!192.0.2.10
+EOF</code></pre>
+
+      <p>Create a minimal <code>gobldnsd.yaml</code> listening on an unprivileged test port (<code>127.0.0.1:5353</code>):</p>
+      <pre><code>cat &lt;&lt;'EOF' &gt; gobldnsd.yaml
+listen: "127.0.0.1:5353"
+
+zones:
+  - name: ip.bl.example.org
+    datasets:
+      - name: ip4_listings
+        type: ip4set
+        files: ./ip4_listings.dnsbl
+EOF</code></pre>
+
+      <h2 id="run-verify">4. Run &amp; Verify with <code>dig</code></h2>
+      <p>Start GoBLDNSD pointing at your YAML file:</p>
+      <pre><code>./gobldnsd gobldnsd.yaml</code></pre>
+
+      <p>In a second terminal, query the standard DNSBL test address (<code>127.0.0.2</code> reversed) and an excluded address:</p>
+      <pre><code># Listed IP -> returns 127.0.0.2 + TXT
+dig @127.0.0.1 -p 5353 +short 2.0.0.127.ip.bl.example.org A
+dig @127.0.0.1 -p 5353 +short 2.0.0.127.ip.bl.example.org TXT
+
+# Excluded IP (192.0.2.10) -> returns NXDOMAIN
+dig @127.0.0.1 -p 5353 10.2.0.192.ip.bl.example.org A</code></pre>
+
+      <h2 id="hot-reload">5. Test Zero-Downtime Hot-Reload</h2>
+      <p>
+        Append a new IP to <code>ip4_listings.dnsbl</code> and send <code>SIGHUP</code>. GoBLDNSD
+        parses the updated file in the background and swaps pointers atomically without dropping
+        packets:
+      </p>
+      <pre><code>echo "198.51.100.42" &gt;&gt; ip4_listings.dnsbl
+kill -HUP $(pgrep gobldnsd)
+
+dig @127.0.0.1 -p 5353 +short 42.100.51.198.ip.bl.example.org A</code></pre>
+
+      <h2 id="next-steps">Next Steps</h2>
+      <ul>
+        <li><strong>Migrating an existing server?</strong> Use <code>convert.py</code> to translate your existing <code>rbldnsd</code> flags or systemd unit into YAML &rarr; <a href="docs.html#migrating">Migration Guide</a>.</li>
+        <li><strong>Production deployment?</strong> Configure UDP buffer sizes, NIC ring buffers, and systemd &rarr; <a href="docs.html#system-tuning">System Tuning &amp; Deployment</a>.</li>
+        <li><strong>Full reference:</strong> Explore <code>filters</code>, shared <code>export</code> datasets, <code>dnset</code>, <code>hashset</code>, and bitmapped responses &rarr; <a href="docs.html">Operator Manual</a>.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong>GoBLDNSD</strong> &middot; Blocklist DNS Daemon &middot; &copy; 2026 Threat InSites Inc DBA EmailAbuse.Net</div>
+      <div><a href="docs.html">Full Documentation</a> &middot; <a href="index.html">&larr; Back to Home</a></div>
+    </div>
+  </footer>
+
+</body>
+</html>

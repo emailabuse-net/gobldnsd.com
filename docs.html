@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Documentation — GoBLDNSD</title>
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a href="index.html" class="brand">
+        <span class="go">Go</span><span class="bl">BLDNS</span><span class="d">D</span>
+      </a>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="index.html#features">Features</a></li>
+          <li><a href="index.html#datasets">Datasets</a></li>
+          <li><a href="index.html#config">Config</a></li>
+          <li><a href="quickstart.html">Quick Start</a></li>
+          <li><a href="docs.html" class="active">Docs</a></li>
+          <li><a href="https://github.com/" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class="docs-layout">
+    <!-- Sticky Sidebar -->
+    <aside class="docs-sidebar">
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Process &amp; CLI</div>
+        <ul>
+          <li><a href="#signals">Signals &amp; Management</a></li>
+          <li><a href="#cli">Command Line Options</a></li>
+        </ul>
+      </div>
+
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Configuration</div>
+        <ul>
+          <li><a href="#configuration">Minimal Example</a></li>
+          <li><a href="#top-level-yaml">Top-Level YAML</a></li>
+          <li><a href="#logging-stats">Logging &amp; Statistics</a></li>
+          <li><a href="#soa-options">SOA Record Options</a></li>
+          <li><a href="#config-sections">filters, export &amp; zones</a></li>
+        </ul>
+      </div>
+
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Datasets &amp; Whitelists</div>
+        <ul>
+          <li><a href="#dataset-types">Dataset Types</a></li>
+          <li><a href="#whitelists">Whitelists</a></li>
+          <li><a href="#dataset-formats">Formats &amp; IPv6</a></li>
+          <li><a href="#bitmaps">Bitmapped &amp; ACL Values</a></li>
+          <li><a href="#directives-macros">Directives &amp; Macros</a></li>
+        </ul>
+      </div>
+
+      <div class="docs-nav-group">
+        <div class="docs-nav-title">Deployment</div>
+        <ul>
+          <li><a href="#system-tuning">Kernel &amp; NIC Tuning</a></li>
+          <li><a href="#systemd-service">Systemd &amp; Logrotate</a></li>
+          <li><a href="#migrating">Migrating from rbldnsd</a></li>
+          <li><a href="#artwork">Artwork &amp; Trademark</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Main Documentation Body -->
+    <article class="docs-content">
+      <span class="badge badge-cyan" style="margin-bottom: 0.65rem;">DOCUMENTATION &middot; AGPLv3</span>
+      <h1>GoBLDNSD Operator Manual</h1>
+      <p>
+        <strong>GoBLDNSD</strong> is a high-performance Go DNSBL daemon
+        (<a href="https://gobldnsd.com">gobldnsd.com</a>). &copy; 2026 Threat InSites Inc DBA EmailAbuse.Net
+        Licensed under the GNU Affero General Public License v3.0 (AGPLv3).
+      </p>
+      <p>
+        New to GoBLDNSD? Start with the <a href="quickstart.html">Quick Start Guide</a> to build,
+        configure, and run your first zone in under a minute.
+      </p>
+
+      <!-- 1. Signals -->
+      <h2 id="signals">Signals &amp; Process Management</h2>
+      <p>GoBLDNSD handles standard POSIX signals for zero-downtime administration:</p>
+      <ul>
+        <li>
+          <strong><code>SIGHUP</code>:</strong> Triggers a seamless hot-reload. The daemon iterates
+          through the configured zones, reloads modified dataset files into memory, and swaps the
+          active pointers atomically without dropping queries. If logging or statistics are enabled,
+          <code>SIGHUP</code> also reopens the query log file (for <code>logrotate</code>
+          compatibility) and dumps current statistics.
+        </li>
+        <li>
+          <strong><code>SIGUSR1</code>:</strong> Immediately dumps current query statistics to the
+          file configured in the <code>stats</code> section without reloading datasets.
+        </li>
+        <li>
+          <strong><code>SIGINT</code> / <code>SIGTERM</code>:</strong> Initiates a graceful
+          shutdown. The daemon stops accepting new packets, finishes processing the current batch,
+          flushes any pending query logs and statistics to disk, and removes the
+          <code>pid_file</code> before exiting.
+        </li>
+      </ul>
+      <div class="callout">
+        <strong>Note:</strong> If the YAML configuration itself needs to be changed, it requires a
+        daemon restart.
+      </div>
+
+      <!-- 2. CLI -->
+      <h2 id="cli">Command Line Options</h2>
+      <p>There is only one command line option&mdash;the location of the YAML configuration file:</p>
+      <pre><code>gobldnsd config_file.yaml</code></pre>
+      <p><em>Default configuration file location: <code>/etc/gobldnsd/gobldnsd.yaml</code></em></p>
+
+      <!-- 3. Configuration -->
+      <h2 id="configuration">Configuration</h2>
+      <p>
+        The configuration for GoBLDNSD is driven entirely by a single YAML file. This file defines
+        the network listener, telemetry, global filtering rules, and authoritative zones.
+      </p>
+
+      <h3>Minimal Example</h3>
+      <pre><code># gobldnsd.yaml
+
+zones:
+  - name: ip.blocklist.example.com
+    datasets:
+      - type: ip4set
+        files: /var/data/zones/ip4_listings.dnsbl</code></pre>
+      <p>
+        This example loads the dataset at <code>/var/data/zones/ip4_listings.dnsbl</code> and serves
+        it within the zone <code>ip.blocklist.example.com</code>. You would query an IP address in
+        this zone as <code>2.0.0.127.ip.blocklist.example.com</code>.
+      </p>
+
+      <h3 id="top-level-yaml">Top-Level YAML Configuration (Optional)</h3>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>listen</code></td>
+            <td>String or List</td>
+            <td>&mdash;</td>
+            <td>IP address(es) and UDP port(s) to bind to (e.g., <code>"0.0.0.0:53"</code>, <code>"127.0.0.1:53"</code>).</td>
+          </tr>
+          <tr>
+            <td><code>pid_file</code></td>
+            <td>String</td>
+            <td><code>/var/run/gobldnsd.pid</code></td>
+            <td>Path where the daemon writes its Process ID on startup for init/logrotate scripts.</td>
+          </tr>
+          <tr>
+            <td><code>workers</code></td>
+            <td>Integer</td>
+            <td>All CPU cores</td>
+            <td>Number of concurrent packet worker goroutines/sockets to spawn.</td>
+          </tr>
+          <tr>
+            <td><code>reload_timer</code></td>
+            <td>Duration</td>
+            <td>&mdash;</td>
+            <td>How frequently dataset files on disk are checked for modifications (e.g., <code>"5s"</code>, <code>"1m"</code>).</td>
+          </tr>
+          <tr>
+            <td><code>base_domain</code></td>
+            <td>String</td>
+            <td>&mdash;</td>
+            <td>Base authoritative domain applied to all zones (e.g., <code>"example.com"</code> serves zone <code>"blocklist"</code> as <code>"blocklist.example.com"</code>). Overridable per zone.</td>
+          </tr>
+          <tr>
+            <td><code>dataset_dir</code></td>
+            <td>String</td>
+            <td>&mdash;</td>
+            <td>Base directory for dataset files (e.g., <code>"/var/data/zones/"</code>). Extendable or overridable per zone.</td>
+          </tr>
+          <tr>
+            <td><code>normalize_txt</code></td>
+            <td>Boolean</td>
+            <td><code>false</code></td>
+            <td>Enables TXT record normalization on load using <code>$</code> macros to reduce memory overhead. Overridable per zone/dataset.</td>
+          </tr>
+          <tr>
+            <td><code>ns</code></td>
+            <td>String or List</td>
+            <td>&mdash;</td>
+            <td>Default Nameserver (<code>NS</code>) records returned on explicit <code>NS</code> queries. Overridable per zone or via <code>$NS</code>.</td>
+          </tr>
+          <tr>
+            <td><code>soa</code></td>
+            <td>String</td>
+            <td>Auto-generated</td>
+            <td>Default 7-field <code>SOA</code> record returned on <code>SOA</code> queries and negative responses. Overridable per zone or via <code>$SOA</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ttl</code></td>
+            <td>Integer / Duration</td>
+            <td><code>300</code> (5m)</td>
+            <td>Positive (listed) record TTL. Overridable per zone or via <code>$TTL</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ttl_soa</code></td>
+            <td>Integer / Duration</td>
+            <td><code>3600</code> (1h)</td>
+            <td>TTL for authoritative <code>SOA</code> and <code>NS</code> records. Overridable per zone or via <code>$TTL_SOA</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ttl_nxdomain</code></td>
+            <td>Integer / Duration</td>
+            <td><code>3600</code> (1h)</td>
+            <td>Negative caching TTL applied to <code>SOA</code> on <code>NXDOMAIN</code> responses (including whitelist hits). Falls back to SOA <code>MinTTL</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ttl_nodata</code></td>
+            <td>Integer / Duration</td>
+            <td><code>ttl_nxdomain</code></td>
+            <td>Negative caching TTL applied to <code>SOA</code> on <code>NODATA</code> and partial matches.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 id="logging-stats">Logging and Statistics (Optional)</h3>
+      <p>
+        GoBLDNSD includes lock-free, per-worker query logging and zone statistics designed to
+        operate without blocking packet workers or inducing cross-core cache contention. Both
+        output formats are compatible with legacy <code>rbldnsd</code> parsers and monitoring
+        scripts.
+      </p>
+      <pre><code>log:
+  enabled: false
+  file: /var/log/gobldnsd/query.log
+  flush_immediate: false
+  buffer_entries: 4096
+
+stats:
+  enabled: true
+  file: /var/log/gobldnsd/stats.log
+  interval: 60s
+  reset_on_dump: false
+  append: true</code></pre>
+
+      <p><strong><code>log</code> Block Options</strong></p>
+      <ul>
+        <li><strong><code>enabled</code>:</strong> (Boolean) Enables or disables per-query logging. Defaults to <code>false</code>.</li>
+        <li><strong><code>file</code>:</strong> (String) Destination path for the query log, or <code>"stdout"</code> / <code>"-"</code> for standard output. Reopened automatically upon receiving <code>SIGHUP</code> (unless writing to stdout).</li>
+        <li><strong><code>flush_immediate</code>:</strong> (Boolean) When <code>true</code>, flushes buffered log lines immediately to disk after each batch; when <code>false</code> (default), buffers up to 64KB or 250ms to minimize I/O syscalls.</li>
+        <li><strong><code>buffer_entries</code>:</strong> (Integer) Per-worker SPSC ring buffer capacity (rounded up to a power of 2; defaults to <code>4096</code> slots per worker). If a disk stalls and a ring fills, new log entries are dropped rather than stalling DNS packet workers.</li>
+      </ul>
+
+      <p><strong>Query Log Format (<code>rbldnsd</code> compatible):</strong></p>
+      <pre><code>&lt;timestamp&gt; &lt;client_ip&gt; &lt;qname&gt; &lt;qtype&gt; &lt;qclass&gt;: &lt;result&gt; &lt;bytes&gt;</code></pre>
+
+      <p><strong><code>stats</code> Block Options</strong></p>
+      <ul>
+        <li><strong><code>enabled</code>:</strong> (Boolean) Enables per-zone query counter tracking. Defaults to <code>false</code>.</li>
+        <li><strong><code>file</code>:</strong> (String) Destination path for statistics dumps, or <code>"stdout"</code> / <code>"-"</code>. Safely supports named pipes (FIFOs) via <code>O_NONBLOCK</code>.</li>
+        <li><strong><code>interval</code>:</strong> (Time Quantifier) Optional periodic dump interval (e.g., <code>"60s"</code>, <code>"5m"</code>). If omitted, statistics are only written when <code>SIGUSR1</code>, <code>SIGHUP</code>, or shutdown occurs.</li>
+        <li><strong><code>reset_on_dump</code>:</strong> (Boolean) When <code>false</code> (default), counters are cumulative since daemon start (equivalent to <code>rbldnsd -s file</code>). When <code>true</code>, counters reset to zero on each dump (equivalent to <code>rbldnsd -s +file</code>).</li>
+        <li><strong><code>append</code>:</strong> (Boolean) When <code>true</code>, new stats lines are appended to the file. When <code>false</code>, the file is atomically replaced with the latest single-line snapshot on each dump.</li>
+      </ul>
+
+      <p><strong>Statistics Format (<code>rbldnsd</code> compatible):</strong></p>
+      <pre><code>&lt;timestamp&gt; &lt;zone1&gt;:&lt;ok&gt;:&lt;nxd&gt;:&lt;err&gt; &lt;zone2&gt;:&lt;ok&gt;:&lt;nxd&gt;:&lt;err&gt; ... *:&lt;total_ok&gt;:&lt;total_nxd&gt;:&lt;total_err&gt;</code></pre>
+
+      <h3 id="soa-options">SOA (Start of Authority) Record Options</h3>
+      <p>
+        SOA records are generated automatically by default. To configure exact SOA parameters,
+        specify a 7-field string:
+      </p>
+      <pre><code>soa: "ns1.example.com hostmaster.example.com 2026103101 28800 2h 7d 86400"</code></pre>
+
+      <table class="data-table">
+		  <thead>
+          <tr>
+            <th>Field</th>
+            <th>Example</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>MName</strong></td>
+            <td><code>ns1.example.com</code></td>
+            <td>Primary nameserver</td>
+          </tr>
+          <tr>
+            <td><strong>RName</strong></td>
+            <td><code>hostmaster.example.com</code></td>
+            <td>Hostmaster email, with <code>.</code> instead of <code>@</code></td>
+          </tr>
+          <tr>
+            <td><strong>Serial</strong></td>
+            <td><code>2026103101</code></td>
+            <td>Version number (or <code>"0"</code>, <code>"epoch"</code>, <code>"date"</code>)</td>
+          </tr>
+          <tr>
+            <td><strong>Refresh</strong></td>
+            <td><code>28800</code> (8 hours)</td>
+            <td>Time before secondary nameservers check for updates</td>
+          </tr>
+          <tr>
+            <td><strong>Retry</strong></td>
+            <td><code>2h</code> (7200s)</td>
+            <td>Time before retrying a failed refresh</td>
+          </tr>
+          <tr>
+            <td><strong>Expire</strong></td>
+            <td><code>7d</code> (604800s)</td>
+            <td>Time before secondary nameservers stop responding</td>
+          </tr>
+          <tr>
+            <td><strong>MinTTL</strong></td>
+            <td><code>86400</code> (1 day)</td>
+            <td>Default negative cache TTL (RFC 2308)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="callout">
+        <strong>Note:</strong> The TTL of the <code>SOA</code> record itself is controlled via
+        <code>ttl_soa</code> or <code>$TTL_SOA</code>. Legacy 8-field SOA strings with a leading
+        inline TTL are accepted for backward compatibility, but the inline TTL is ignored with a
+        warning.
+      </div>
+
+      <p>
+        To generate the serial number automatically based on dataset modification times, use
+        <code>"0"</code>, <code>"epoch"</code>, or <code>"date"</code> as the Serial token:
+      </p>
+      <pre><code>soa: "ns1.example.com hostmaster.example.com 0 28800 7200 604800 86400"
+soa: "ns1.example.com hostmaster.example.com epoch 28800 7200 604800 86400"
+soa: "ns1.example.com hostmaster.example.com date 28800 7200 604800 86400"</code></pre>
+      <ul>
+        <li><strong><code>"0"</code> or <code>"epoch"</code>:</strong> Sets the SOA serial to the Unix epoch timestamp of the newest dataset in the zone.</li>
+        <li><strong><code>"date"</code>:</strong> Generates a <code>YYYYMMDDNN</code> serial and automatically increments <code>NN</code> (<code>00</code>&ndash;<code>99</code>) across hot-reloads on the same UTC day.</li>
+      </ul>
+
+      <!-- 4. Configuration File Sections -->
+      <h2 id="config-sections">Configuration File Sections</h2>
+      <ul>
+        <li><strong><code>filters</code>:</strong> (Block) Optional. Universal access control lists (<code>acl</code> / <code>aclkey</code>) and whitelists applied before any zone processing occurs.</li>
+        <li><strong><code>export</code>:</strong> (Block) Optional. Datasets shared between multiple zones are defined here once in memory.</li>
+        <li><strong><code>zones</code>:</strong> (Array) <strong>REQUIRED.</strong> A list of authoritative zones hosted by this instance.</li>
+      </ul>
+
+      <h3>The <code>filters</code> Section (Optional)</h3>
+      <p>
+        Define global security policies applied before zone routing. When a global
+        <code>aclkey</code> is configured in <code>filters</code>, the key sits at the label
+        immediately preceding <code>base_domain</code>:
+        <code>&lt;query&gt;.&lt;zone&gt;.&lt;global-aclkey&gt;.&lt;base-domain&gt;</code>.
+      </p>
+      <pre><code>filters:
+  whitelists:
+    - type: ip4set
+      files: whitelisted_ip4_zone.dnsbl
+  datasets:
+    - type: acl
+      files: global_acl_policy.dnsbl
+    - type: aclkey
+      files: customer_keys.dnsbl</code></pre>
+
+      <h3>The <code>export</code> Section (Optional)</h3>
+      <p>
+        Load shared datasets once in memory in the <code>export</code> section and attach them to
+        multiple zones via <code>import</code>:
+      </p>
+      <pre><code>export:
+  whitelists:
+    - name: shared-ip-whitelist
+      type: ip4set
+      files: shared_ip_whitelist.dnsbl
+
+  datasets:
+    - name: shared-ip4s
+      type: ip4set
+      files: shared_ip4.dnsbl
+
+zones:
+  - name: ip
+    whitelists:
+      - import: shared-ip-whitelist
+    datasets:
+      - import: shared-ip4s</code></pre>
+
+      <h3>The <code>zones</code> Section (Required)</h3>
+      <p>
+        Authoritative zones are defined and populated with datasets here, natively supporting
+        multi-tenant hosting within a single daemon instance.
+      </p>
+      <ul>
+        <li><strong><code>name</code>:</strong> (String) <strong>Required.</strong> Relative selector for the zone (e.g., <code>"ip"</code>), or full zone name if <code>base_domain</code> is empty.</li>
+        <li><strong><code>base_domain</code>:</strong> (String) Overrides global <code>base_domain</code> for this zone.</li>
+        <li><strong><code>dataset_dir</code>:</strong> (String) Relative paths extend global <code>dataset_dir</code> (e.g., <code>"zones"</code> becomes <code>"/var/data/zones/"</code>), while leading <code>/</code> paths override it completely.</li>
+        <li><strong><code>normalize_txt</code>, <code>ns</code>, <code>soa</code>, <code>ttl</code>, <code>ttl_soa</code>, <code>ttl_nxdomain</code>, <code>ttl_nodata</code>:</strong> Zone-level overrides for top-level settings.</li>
+        <li><strong><code>whitelists</code>:</strong> List of whitelist datasets bound to this zone.</li>
+        <li><strong><code>datasets</code>:</strong> List of data feeds (including zone-level <code>acl</code> or <code>aclkey</code> datasets) bound to this zone.</li>
+      </ul>
+      <pre><code>zones:
+  - name: ip.blocklist.example.com
+    datasets:
+      - type: ip4trie
+        files: listed_ip4_cidrs.dnsbl
+      - import: shared-ip4s                # Imported from "export" section</code></pre>
+
+      <!-- 5. Datasets & Whitelists -->
+      <h2 id="dataset-types">Datasets &amp; Whitelists</h2>
+      <p>Each dataset entry accepts:</p>
+      <ul>
+        <li><strong><code>name</code>:</strong> Optional internal reference name (not part of the DNS query name).</li>
+        <li><strong><code>type</code>:</strong> One of the supported dataset types below.</li>
+        <li><strong><code>files</code>:</strong> One or more dataset files to load (natively supports <code>.gz</code> and <code>.zst</code> compression).</li>
+        <li><strong><code>normalize_txt</code>:</strong> Optional dataset-level override.</li>
+      </ul>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>ip4set</code></td>
+            <td>Sorted set of IPv4 CIDR/range entries with responses and optional IPv4 exclusion ranges.</td>
+          </tr>
+          <tr>
+            <td><code>ip4trie</code></td>
+            <td>Prefix trie holding IPv4 CIDR ranges with varying or bitmapped responses.</td>
+          </tr>
+          <tr>
+            <td><code>ip4tset</code></td>
+            <td>Compact flat list of individual <code>/32</code> IPv4 addresses sharing a single response value.</td>
+          </tr>
+          <tr>
+            <td><code>ip6set</code></td>
+            <td>Sorted set of IPv6 CIDR/range entries with responses and optional IPv6 exclusion ranges.</td>
+          </tr>
+          <tr>
+            <td><code>ip6trie</code></td>
+            <td>Prefix trie holding IPv6 CIDR ranges with varying or bitmapped responses.</td>
+          </tr>
+          <tr>
+            <td><code>ip6tset</code></td>
+            <td>Compact list of IPv6 network prefixes (<code>/64</code> to <code>/1</code>, defaulting to <code>/64</code>) with a shared response and optional <code>/128</code> exclusions.</td>
+          </tr>
+          <tr>
+            <td><code>dnset</code></td>
+            <td>Domain dataset with individual responses; supports exact, <code>*.</code> (subdomains only), and <code>.</code> (domain + subdomains) wildcards, with native RFC-compliant QNAME minimization (ENT).</td>
+          </tr>
+          <tr>
+            <td><code>hashset</code></td>
+            <td>Cryptographic or arbitrary hashes stored in packed binary format with individual responses.</td>
+          </tr>
+          <tr>
+            <td><code>acl</code></td>
+            <td>Specialized IPv4/IPv6 trie evaluating client IP access policies.</td>
+          </tr>
+          <tr>
+            <td><code>aclkey</code></td>
+            <td>Customer authorization keys restricting zone access: <code>&lt;query&gt;.&lt;aclkey&gt;.&lt;zone&gt;.&lt;base-domain&gt;</code>.</td>
+          </tr>
+          <tr>
+            <td><code>combined</code></td>
+            <td>Multi-type dataset file using <code>$DATASET</code> directives to mix multiple dataset types (e.g., <code>ip4set</code>, <code>ip6set</code>) in a single file.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 id="whitelists">Whitelists</h3>
+      <p>
+        Whitelists act as a high-speed bypass layer to prevent false positives for critical
+        infrastructure. Any dataset loaded inside a <code>whitelists</code> block
+        <strong>must</strong> contain the <code>$WHITELIST</code> directive.
+      </p>
+      <p>
+        When a query matches a whitelist, GoBLDNSD skips querying threat datasets and immediately
+        returns <code>NXDOMAIN</code>. Whitelists also accept a <code>$TTL</code> directive to
+        override the negative caching TTL in the <code>SOA</code> record.
+      </p>
+
+      <h3 id="dataset-formats">Dataset Formats</h3>
+      <p>
+        Datasets are plain text files (or <code>.gz</code> / <code>.zst</code> archives) parsed
+        sequentially. Blank lines and lines starting with <code>#</code> or <code>;</code> are
+        ignored.
+      </p>
+      <p>Set the default <code>A</code> and <code>TXT</code> response for subsequent lines using a leading colon (<code>:</code>):</p>
+      <pre><code>:127.0.0.2:IP is listed in the blocklist
+192.0.2.1
+192.0.2.2</code></pre>
+
+      <p>
+        Override the response for a single entry inline, or omit <code>127</code> in shorthand
+        notation (<code>:0.0.3</code> or <code>:3</code> expands to <code>127.0.0.3</code>):
+      </p>
+      <pre><code>192.0.2.5 :127.0.0.3:Custom text just for this IP</code></pre>
+
+      <p>Exclude sub-ranges with a leading exclamation point (<code>!</code>):</p>
+      <pre><code>!192.0.2.128/25</code></pre>
+
+      <p><strong>IPv6 Usage:</strong> Because IPv6 addresses contain colons, wrap the address in brackets or leave whitespace before the response colon:</p>
+      <pre><code>2001:db8:85a3::8a2e:0370:4 :response
+[2001:db8:85a3::8a2e:0370:4]:response
+[2001:db8:85a3::8a2e:0370:4] :response</code></pre>
+
+      <p><strong>Combined Datasets:</strong> A <code>combined</code> dataset lets you mix multiple dataset types in a single file using the <code>$DATASET &lt;type&gt;[:name]</code> directive. Multiple <code>$DATASET</code> blocks of the same type are automatically merged into a single dataset before finalization, and the default <code>:A:TXT</code> response resets on each <code>$DATASET</code> switch.</p>
+      <pre><code>$SOA ns1.example.com hostmaster.example.com 0 28800 7200 604800 300
+$1 https://example.com/lookup?q=
+
+$DATASET ip4set:spam
+:127.0.0.2:IP $ listed at $1$
+192.0.2.1
+
+$DATASET dnset:domains
+:127.0.0.4:Domain $ listed at $1$
+bad.example.org</code></pre>
+
+      <h3 id="bitmaps">Bitmapped Return Values</h3>
+      <p>
+        Return values can be specified as hexadecimal bitmasks (e.g., <code>:0x0020</code>). When
+        multiple entries or datasets match, GoBLDNSD bitwise-ORs them together into a single
+        synthesized <code>127.X.X.X</code> <code>A</code> record:
+      </p>
+      <pre><code>datasets:
+  - type: ip4trie
+    files:
+      - spam_ips.dnsbl      # returns :0x000004
+      - phish_ips.dnsbl     # returns :0x000080
+      - malware_ips.dnsbl   # returns :0x000100</code></pre>
+      <p><em>An IP listed in all three files returns a single <code>A=127.0.1.132</code> (<code>0x7F000184</code>).</em></p>
+
+      <h3>ACL Dataset Return Values</h3>
+      <p>
+        <code>acl</code> datasets evaluate the querying client IP rather than the QNAME target. In
+        addition to normal IP/bitmapped responses, ACLs support four policy actions:
+      </p>
+      <ul>
+        <li><strong><code>:pass</code>:</strong> Fall through the ACL and allow normal zone evaluation.</li>
+        <li><strong><code>:ignore</code>:</strong> Silently drop the UDP query without responding.</li>
+        <li><strong><code>:refuse</code>:</strong> Return a DNS <code>REFUSED</code> response.</li>
+        <li><strong><code>:empty</code>:</strong> Return <code>NXDOMAIN</code> immediately, hiding all zone data.</li>
+      </ul>
+
+      <h3 id="directives-macros">Dataset Directives</h3>
+      <p>Directives can begin with <code>$</code>, <code>#$</code>, <code>:$</code>, or <code>;$</code>:</p>
+      <ul>
+        <li><strong><code>$DATASET</code>:</strong> Switches the active sub-dataset type inside a <code>combined</code> dataset (<code>$DATASET ip4set</code> or <code>$DATASET ip4set:name</code>).</li>
+        <li><strong><code>$TTL</code>:</strong> Record TTL (or negative caching TTL on whitelists).</li>
+        <li><strong><code>$MAXRANGE4</code> / <code>$MAXRANGE6</code>:</strong> Safety cap on maximum CIDR prefix size (e.g., <code>$MAXRANGE4 /24</code>, <code>$MAXRANGE6 /48</code>).</li>
+        <li><strong><code>$WHITELIST</code>:</strong> Marks a file as a whitelist dataset.</li>
+        <li><strong><code>$HASH_ENCODING</code> / <code>$HASH_LENGTH</code>:</strong> Configures <code>hashset</code> encoding (<code>base16</code> or <code>base32</code>) and fixed character length.</li>
+        <li><strong><code>$KEY_ENCODING</code> / <code>$KEY_LENGTH</code> / <code>$NOKEY</code>:</strong> Configures <code>aclkey</code> encoding (<code>ascii</code>, <code>base10</code>, <code>base16</code>, <code>base32</code>), fixed length, and fallback action when no key is supplied.</li>
+        <li><strong>Zone-Level Directives</strong> <em>(inside non-whitelist datasets)</em>: <code>$SOA</code>, <code>$NS</code>, <code>$TTL</code>, <code>$TTL_SOA</code>, <code>$TTL_NXDOMAIN</code>, <code>$TTL_NODATA</code>.</li>
+        <li><strong>Deprecated <code>rbldnsd</code> Directives:</strong> <code>$INCLUDE</code>, <code>$TIMESTAMP</code>, and <code>$ENT</code> are ignored with logged deprecation notices.</li>
+      </ul>
+
+      <h3>Dataset Macros</h3>
+      <ul>
+        <li><strong><code>$</code>:</strong> Replaced at query time with the matched query target (<code>"$ is listed in this zone"</code>).</li>
+        <li><strong><code>$.</code>:</strong> Replaced at query time with the matched zone name.</li>
+        <li><strong><code>$0</code>&ndash;<code>$9</code>:</strong> User-defined substitution variables (<code>$0 text...</code> or <code>$0=text...</code>). Expanded at load time, can be redefined or cleared (with an empty <code>$0</code>), and persist across <code>$DATASET</code> blocks within a <code>combined</code> file. Undefined or cleared <code>$0</code>&ndash;<code>$9</code> macros are stripped.</li>
+        <li><strong><code>$$</code>:</strong> Escaped literal <code>$</code>.</li>
+      </ul>
+      <pre><code>$0 is listed. For removal, visit
+$1 https://example.com/lookup?ip=
+
+:127.0.0.2:The IP address $ $0 $1$
+192.0.2.1
+192.0.2.2</code></pre>
+
+      <!-- 6. System Tuning & Deployment -->
+      <h2 id="system-tuning">System Tuning &amp; Deployment</h2>
+      <h3>Kernel Settings</h3>
+      <p><code>/etc/sysctl.d/99-gobldnsd.conf</code>:</p>
+      <pre><code># Maximize UDP receive and transmit buffers (32MB)
+net.core.rmem_max = 33554432
+net.core.wmem_max = 33554432
+net.core.rmem_default = 33554432
+net.core.wmem_default = 33554432
+
+# Increase packet backlog and ancillary buffer size
+net.core.netdev_max_backlog = 10000
+net.core.optmem_max = 20480</code></pre>
+      <pre><code>sudo sysctl --system</code></pre>
+
+      <h3>NIC Ring Buffers</h3>
+      <pre><code>ip link show up
+ethtool -g eno1
+sudo ethtool -G eno1 rx 4096 tx 4096</code></pre>
+      <p>To persist ring buffer sizes across reboots (<code>/etc/systemd/network/50-eno1.link</code>):</p>
+      <pre><code>[Match]
+OriginalName=eno1
+
+[Link]
+RxBufferSize=4096
+TxBufferSize=4096</code></pre>
+      <pre><code>sudo update-initramfs -u
+sudo udevadm control --reload-rules
+sudo udevadm trigger</code></pre>
+
+      <h3 id="systemd-service"><code>gobldnsd.service</code></h3>
+      <p><code>/etc/systemd/system/gobldnsd.service</code>:</p>
+      <pre><code>[Unit]
+Description=GoBLDNSD - High Performance DNSBL Daemon
+After=network.target
+
+[Service]
+User=gobldnsd
+Group=gobldnsd
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+ExecStart=/usr/local/bin/gobldnsd /etc/gobldnsd/gobldnsd.yaml
+ExecReload=/bin/kill -HUP $MAINPID
+
+KillSignal=SIGTERM
+TimeoutStopSec=10
+SuccessExitStatus=0
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+
+      <p><strong>Setup &amp; Management Commands:</strong></p>
+      <pre><code>sudo useradd -r -s /usr/sbin/nologin -d /var/lib/gobldnsd gobldnsd
+sudo mkdir -p /etc/gobldnsd /var/lib/gobldnsd /var/log/gobldnsd
+sudo chown -R gobldnsd:gobldnsd /etc/gobldnsd /var/lib/gobldnsd /var/log/gobldnsd
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now gobldnsd.service
+
+# Trigger hot-reload (SIGHUP) or on-demand stats dump (SIGUSR1)
+sudo systemctl reload gobldnsd.service
+sudo systemctl kill -s USR1 gobldnsd.service</code></pre>
+
+      <p><strong><code>logrotate</code>:</strong> In your <code>logrotate</code> <code>postrotate</code> script for <code>/var/log/gobldnsd/query.log</code>:</p>
+      <pre><code>systemctl reload gobldnsd.service
+# or: systemctl kill -s HUP gobldnsd.service</code></pre>
+
+      <!-- 7. Migrating from rbldnsd -->
+      <h2 id="migrating">Migrating from <code>rbldnsd</code></h2>
+      <p>
+        GoBLDNSD includes <code>convert.py</code> to translate legacy <code>rbldnsd</code> flags,
+        startup scripts, and systemd unit files directly into <code>gobldnsd.yaml</code>:
+      </p>
+      <pre><code># Method 1: Pass rbldnsd command-line flags directly
+python3 convert.py -r /var/lib/rbldnsd -b 127.0.0.1/53 ipfile.dnsbl:ip4set:ipzone &gt; gobldnsd.yaml
+
+# Method 2: Parse a text file of options (defaults to rbldnsd.txt)
+python3 convert.py rbldnsd.txt &gt; gobldnsd.yaml
+
+# Method 3: Parse an existing /etc/default/rbldnsd or systemd service file
+python3 convert.py /etc/default/rbldnsd &gt; gobldnsd.yaml
+python3 convert.py /etc/systemd/system/rbldnsd.service &gt; gobldnsd.yaml</code></pre>
+
+      <!-- 8. Artwork & Trademark Notice -->
+      <h2 id="artwork">Artwork &amp; Trademark Notice</h2>
+      <p>
+        The GoBLDNSD logo is derived from the Go gopher, originally designed by Ren&eacute;e French
+        and licensed under
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Creative Commons 4.0 Attribution (CC BY 4.0)</a>.
+      </p>
+      <p>
+        GoBLDNSD is an independent project and is not affiliated with, endorsed by, or an official
+        release of Google or the Go project.
+      </p>
+    </article>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong>GoBLDNSD</strong> &middot; Blocklist DNS Daemon &middot; &copy; 2026 Threat InSites Inc DBA EmailAbuse.Net</div>
+      <div><a href="quickstart.html">Quick Start</a> &middot; <a href="index.html">&larr; Back to Home</a></div>
+    </div>
+  </footer>
+
+</body>
+</html>

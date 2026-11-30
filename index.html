@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GoBLDNSD — High-Performance Blocklist DNS Daemon</title>
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a href="index.html" class="brand">
+        <span class="go">Go</span><span class="bl">BLDNS</span><span class="d">D</span>
+      </a>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="#features">Features</a></li>
+          <li><a href="#datasets">Datasets</a></li>
+          <li><a href="#config">Config</a></li>
+          <li><a href="quickstart.html">Quick Start</a></li>
+          <li><a href="docs.html">Docs</a></li>
+          <li><a href="https://github.com/" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div>
+            <span class="badge badge-cyan">v0.7.0 &middot; AGPLv3 OPEN SOURCE</span>
+            <h1>The modern, high-performance replacement for <code>rbldnsd</code>.</h1>
+            <p>
+              High-throughput DNSBL serving in pure Go. Native IPv6, atomic
+              background reloads, clean YAML configuration, and drop-in dataset compatibility.
+            </p>
+            <div class="hero-actions">
+              <a href="quickstart.html" class="btn btn-primary">Quick Start</a>
+              <a href="docs.html" class="btn btn-secondary">Read Documentation</a>
+            </div>
+          </div>
+
+          <div class="hero-logo-wrap">
+            <img src="gobldnsd-logo.webp" alt="GoBLDNSD Blocklist DNS Daemon Logo" class="hero-logo" />
+          </div>
+        </div>
+
+        <!-- Live Query Example Strip -->
+        <div class="terminal-strip">
+          <div class="terminal-bar mono">
+            <span>udp/53 &middot; zero-alloc hot path</span>
+            <span class="badge badge-threat">LISTED &middot; 127.0.0.2</span>
+          </div>
+          <div class="terminal-body mono">
+            <div><span class="t-prompt">$</span> dig +short 2.0.0.127.bl.example.org A TXT</div>
+            <div class="t-hit">127.0.0.2</div>
+            <div class="t-txt">"Listed in bl.example.org — see https://bl.example.org/lookup?ip=127.0.0.2"</div>
+            <div class="t-dim">;; Query time: 0 msec &middot; SERVER: 127.0.0.1#53(UDP)</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-eyebrow">Architecture</div>
+        <h2 class="section-title">Engineered for wire-speed DNSBL operations</h2>
+        <p class="section-lead">
+          Built from first principles to eliminate GC pressure, lock contention, and fragile command-line invocation scripts.
+        </p>
+
+        <div class="card-grid-3">
+          <div class="card">
+            <h3>Zero-Allocation Hot Path</h3>
+            <p>
+              Contiguous byte slices, flat array-indexed tries, and lock-free <code>atomic.Pointer</code>
+              dataset swaps keep tail latencies flat under high traffic.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Zero-Downtime Operations</h3>
+            <p>
+              Send <code>SIGHUP</code> to compile and swap updated datasets in the background with zero dropped
+              packets. Send <code>SIGUSR1</code> for instant live query telemetry.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Modern DNSBL Native</h3>
+            <p>
+              Native <code>O(1)</code> Empty Non-Terminal (ENT) QNAME minimization for <code>dnset</code>,
+              bitmapped return codes, 256-bit <code>hashset</code> support, and combined <code>$DATASET</code> files.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Supported Datasets -->
+    <section id="datasets" class="section">
+      <div class="container">
+        <div class="section-eyebrow">Compatibility</div>
+        <h2 class="section-title">Supported Dataset Formats</h2>
+        <p class="section-lead">
+          Drop in your existing <code>rbldnsd</code> zone files alongside modern hash and ACL structures.
+        </p>
+
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Dataset Type</th>
+              <th>Lookup Structure</th>
+              <th>Primary Use Case</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>ip4set</code></td>
+              <td>Sorted IPv4 range set</td>
+              <td>IPv4 addresses, CIDRs, ranges, and exclusions</td>
+            </tr>
+            <tr>
+              <td><code>ip4trie</code></td>
+              <td>32-bit prefix trie</td>
+              <td>IPv4 CIDRs with longest-prefix match (LPM)</td>
+            </tr>
+            <tr>
+              <td><code>ip4tset</code></td>
+              <td>Compact <code>/32</code> set</td>
+              <td>High-volume single IPv4 (<code>/32</code>) listings</td>
+            </tr>
+            <tr>
+              <td><code>ip6set</code></td>
+              <td>Sorted IPv6 range set</td>
+              <td>IPv6 addresses, CIDRs, ranges, and exclusions</td>
+            </tr>
+            <tr>
+              <td><code>ip6trie</code></td>
+              <td>128-bit prefix trie</td>
+              <td>IPv6 CIDRs with longest-prefix match (LPM)</td>
+            </tr>
+            <tr>
+              <td><code>ip6tset</code></td>
+              <td>Compact <code>/64</code> and larger set</td>
+              <td>Sorted IPv6 CIDR list with <code>/128</code> exclusions</td>
+            </tr>
+            <tr>
+              <td><code>dnset</code></td>
+              <td>Reversed sorted list w/ <code>O(1)</code> ENT</td>
+              <td>Domain lists with wildcard matches and native QNAME minimization</td>
+            </tr>
+            <tr>
+              <td><code>hashset</code></td>
+              <td>Up to 256-bit hash lookup</td>
+              <td>MD5 or truncated SHA hash blocklists for URLs, crypto, etc.</td>
+            </tr>
+            <tr>
+              <td><code>whitelist</code></td>
+              <td>Any dataset type</td>
+              <td>Quick <code>NXDOMAIN</code> response using any IP, domain, or hash dataset</td>
+            </tr>
+            <tr>
+              <td><code>acl</code> / <code>aclkey</code></td>
+              <td>IP / Key access control</td>
+              <td>Per-zone query authorization, customer keys, and IP-based ACLs</td>
+            </tr>
+            <tr>
+              <td><code>combined</code></td>
+              <td><code>$DATASET</code> meta-zone</td>
+              <td>Multiple datasets and sub-lists served from a single zone file</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Side-by-Side Config -->
+    <section id="config" class="section">
+      <div class="container">
+        <div class="section-eyebrow">Configuration</div>
+        <h2 class="section-title">Leave brittle CLI flag walls behind</h2>
+        <p class="section-lead">
+          Replace unreadable init-script invocations with structured, version-controllable YAML.
+        </p>
+
+        <div class="card-grid-2">
+          <div>
+            <div class="compare-pane-header">
+              <span>Legacy <code>rbldnsd</code> invocation</span>
+              <span class="badge badge-threat">FRAGILE</span>
+            </div>
+            <pre class="code-muted"><code>rbldnsd -u rbldns -r /var/lib/rbldns -b 0.0.0.0/53 \
+  -t 300 -c 60s -f -n \
+  ip.bl.example.org:ip4set:ip_listings.txt \
+  ip.bl.example.org:ip6trie:ip6_listings.txt \
+  d.bl.example.org:dnset:domain_listings.txt</code></pre>
+          </div>
+
+          <div>
+            <div class="compare-pane-header">
+              <span><code>gobldnsd.yaml</code></span>
+              <span class="badge badge-cyan">CLEAN</span>
+            </div>
+            <pre><code>listen:
+  - "0.0.0.0:53"
+  - "[::]:53"
+dataset_dir: "/var/lib/gobldnsd/"
+base_domain: "bl.example.org"
+workers: 16
+ttl: 300
+reload_timer: 60s
+
+zones:
+  - name: ip
+    datasets:
+      - type: ip4trie
+        files: ip_listings.txt
+      - type: ip6trie
+        files: ip6_listings.txt
+
+  - name: d
+    ttl: 600 # zone TTL override
+    datasets:
+      - type: dnset
+        files: domain_listings.txt</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Licensing & Extensibility -->
+    <section class="section">
+      <div class="container">
+        <div class="card-grid-2">
+          <div class="card">
+            <span class="badge badge-cyan" style="margin-bottom: 0.75rem;">OPEN SOURCE</span>
+            <h3>AGPLv3 Core Daemon</h3>
+            <p>
+              The full high-performance DNSBL server, all standard dataset engines, atomic reloading,
+              and <code>rbldnsd</code> compatibility are freely available under the GNU AGPLv3 license.
+            </p>
+          </div>
+          <div class="card">
+            <span class="badge badge-orange" style="margin-bottom: 0.75rem;">MULTI-CORE</span>
+            <h3>Lock-Free Multi-Core Workers</h3>
+            <p>
+              Scales linearly across every CPU core with concurrent packet workers, immutable
+              read-only datasets, and per-worker ring buffers for logging and stats&mdash;eliminating
+              mutex contention and cross-core cache thrashing under heavy query loads.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong>GoBLDNSD</strong> &middot; Blocklist DNS Daemon &middot; &copy; 2026 Threat InSites Inc DBA EmailAbuse.Net</div>
+      <div>Licensed under AGPLv3 &middot; <a href="docs.html">Documentation</a> &middot; <a href="docs.html#artwork">Artwork Notice</a></div>
+    </div>
+  </footer>
+
+</body>
+</html>
